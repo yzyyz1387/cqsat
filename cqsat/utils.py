@@ -5,6 +5,7 @@
 # @Email   :  youzyyz1384@qq.com
 # @File    : utils.py
 # @Software: PyCharm
+import asyncio
 import base64
 import json
 import random
@@ -14,6 +15,7 @@ import httpx
 import yaml
 from nonebot.adapters.onebot.v11 import MessageSegment, MessageEvent, GroupMessageEvent, Bot
 from nonebot.matcher import Matcher
+from playwright.async_api import async_playwright
 
 from .log import log
 from .path import *
@@ -270,6 +272,9 @@ async def send_ex(
     # FIXME 此处return无法访问，但是能跑？
 
 
+_screenshot_lock = asyncio.Lock()
+
+
 async def shoot_scr(url,
                     locator="html",
                     img_output="out.png",
@@ -286,15 +291,18 @@ async def shoot_scr(url,
     :param until: 等待条件
     :return:
     """
-    browser = await browser_init()
-    if proxy:
-        context = await browser.new_context(locale="zh-CN", proxy={"server": proxy})
-    else:
-        context = await browser.new_context(locale="zh-CN")
-    page = await context.new_page()
-    await page.goto(url, timeout=timeout, wait_until=until)
-    await page.locator(locator).screenshot(path=img_output)
-    await browser.close()
+    # Reconnecting a bot must not spawn a browser or strand a Playwright driver.
+    async with _screenshot_lock, async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        try:
+            options = {"locale": "zh-CN"}
+            if proxy:
+                options["proxy"] = {"server": proxy}
+            page = await browser.new_page(**options)
+            await page.goto(url, timeout=timeout, wait_until=until)
+            await page.locator(locator).screenshot(path=img_output)
+        finally:
+            await browser.close()
 
 
 def MsgText(data: str):
